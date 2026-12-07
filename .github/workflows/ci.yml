@@ -1,0 +1,43 @@
+name: Build and test
+on: [push, pull_request]
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev libssl-dev
+      - run: cmake -S . -B build
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure
+  mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only-root-password
+          MYSQL_DATABASE: hms_test_ci
+          MYSQL_USER: hms_app
+          MYSQL_PASSWORD: ci-only-app-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost"
+          --health-interval=10s --health-timeout=5s --health-retries=12
+    env:
+      HMS_MYSQL_DB: hms_test_ci
+      HMS_MYSQL_USER: hms_app
+      HMS_MYSQL_PASSWORD: ci-only-app-password
+      HMS_MYSQL_HOST: 127.0.0.1
+      HMS_MYSQL_PORT: 3306
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev libssl-dev default-libmysqlclient-dev mysql-client pkg-config
+      - run: cmake -S . -B build -DHMS_BUILD_MYSQL=ON
+      - run: cmake --build build --target hospital_mysql
+      - run: python3 tests/mysql_integration.py build/hospital_mysql
